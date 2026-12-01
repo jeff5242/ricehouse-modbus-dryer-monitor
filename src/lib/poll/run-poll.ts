@@ -1,6 +1,7 @@
 // 由 src/app/api/cron/poll-modbus/route.ts 抽出的輪詢核心（2026-09-28）。
 // 這裡不可 import 任何 next/* —— poller/main.ts 在純 Node 環境執行。
 import { createServiceClient } from "@/lib/supabase";
+import { TCP_CONNECT_ERROR_PREFIX } from "./errors";
 import {
   ModbusSession,
   deviceAddress,
@@ -278,7 +279,9 @@ export async function runPoll(): Promise<PollResult> {
       await sleep(RS485_BUS_INTERVAL_MS);
     }
   } catch (err) {
-    results.errors.push(`TCP 連線失敗: ${err instanceof Error ? err.message : String(err)}`);
+    results.errors.push(
+      `${TCP_CONNECT_ERROR_PREFIX}: ${err instanceof Error ? err.message : String(err)}`
+    );
   } finally {
     session.close();
   }

@@ -2,6 +2,7 @@
 // 邏輯完全沿用 src/lib/poll/run-poll.ts；這裡只負責排程、日誌、優雅停止。
 // 執行：npx tsx poller/main.ts（tsx 會讀 tsconfig.json 的 @/* 路徑）
 import { runPoll } from "@/lib/poll/run-poll";
+import { nextDelayMs } from "./schedule";
 
 const REQUIRED_ENV = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -35,6 +36,7 @@ function assertRequiredEnv(): void {
 }
 
 const INTERVAL_MS = readPositiveInt("POLL_INTERVAL_MS", 5 * 60 * 1000);
+const CONNECT_RETRY_MS = readPositiveInt("POLL_CONNECT_RETRY_MS", 60 * 1000);
 const SLOW_CYCLE_WARN_MS = readPositiveInt("POLL_SLOW_WARN_MS", 90 * 1000);
 const SHUTDOWN_GRACE_MS = 130 * 1000; // 一輪最長約 2 分鐘（連線重試 + 20 台 × 投票重讀）
 
@@ -48,10 +50,15 @@ async function cycle(): Promise<void> {
   running = true;
   cycleCount += 1;
   const started = Date.now();
+  let delayMs = INTERVAL_MS;
 
   try {
     const result = await runPoll();
     const ms = Date.now() - started;
+    delayMs = nextDelayMs(result.errors, {
+      intervalMs: INTERVAL_MS,
+      connectRetryMs: CONNECT_RETRY_MS,
+    });
     log(result.errors.length > 0 ? "warn" : "info", "輪詢完成", {
       cycle: cycleCount,
       ms,
@@ -60,6 +67,7 @@ async function cycle(): Promise<void> {
       alerts: result.alerts,
       errorCount: result.errors.length,
       errors: result.errors.slice(0, 3),
+      nextInMs: delayMs,
     });
     if (ms > SLOW_CYCLE_WARN_MS) log("warn", "本輪耗時過長", { ms, threshold: SLOW_CYCLE_WARN_MS });
   } catch (err) {
@@ -75,7 +83,7 @@ async function cycle(): Promise<void> {
       process.exit(0);
     }
     // 用「完成後再排下一輪」而不是 setInterval：慢的一輪絕不會與下一輪重疊
-    nextTimer = setTimeout(() => void cycle(), INTERVAL_MS);
+    nextTimer = setTimeout(() => void cycle(), delayMs);
   }
 }
 
@@ -100,6 +108,7 @@ process.on("unhandledRejection", (reason) => {
 assertRequiredEnv();
 log("info", "poller 啟動", {
   intervalMs: INTERVAL_MS,
+  connectRetryMs: CONNECT_RETRY_MS,
   nportHost: process.env.NPORT_HOST,
   nportPort: process.env.NPORT_DRYER_PORT ?? "4001",
   siteUrl: process.env.SITE_URL ?? null,

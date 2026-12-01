@@ -79,7 +79,7 @@ See `.env.example`. Critical ones:
 `src/app/api/cron/poll-modbus/route.ts` 只剩驗證 + 呼叫，保留給手動觸發（`trigger-poll`）與備援。
 
 - 入口：`poller/main.ts`（`npx tsx poller/main.ts`）。完成後才排下一輪，永不重疊；SIGTERM 等當前輪跑完再退出。
-- 環境變數：同 `.env.example`，另加 `SITE_URL`（LINE 通知按鈕連結）與 `POLL_INTERVAL_MS`（預設 300000）。
+- 環境變數：同 `.env.example`，另加 `SITE_URL`（LINE 通知按鈕連結）、`POLL_INTERVAL_MS`（預設 300000）與 `POLL_CONNECT_RETRY_MS`（連不上 NPort 時的重試間隔，預設 60000）。
 - 映像：`Dockerfile.poller`（node:24-alpine，~100 MB 記憶體）。
 - **正式執行位置：berth EC2（52.197.254.244）**，容器名 `rhm-poller`，`--restart unless-stopped`，記憶體上限 256 MB，日誌輪替 10 MB×3。
   - 原始碼：`/home/www/poller/ricehouse-modbus-dryer-monitor/`（rsync，不含 node_modules/.git）
