@@ -1,10 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
-
-async function injectAlerts(page: Page, alerts: unknown[]) {
-  await page.evaluate((data) => {
-    window.__TEST_ALERTS__ = data;
-  }, alerts);
-}
+import { test, expect } from "@playwright/test";
 
 test.describe("Alert Banner Styling", () => {
   test.beforeEach(async ({ page }) => {
