@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test poller/*.test.ts",
+    "test": "tsx --test poller/*.test.ts src/lib/poll/*.test.ts",
     "test:e2e": "npx playwright test"
   },
   "dependencies": {

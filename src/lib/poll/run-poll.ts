@@ -2,6 +2,7 @@
 // 這裡不可 import 任何 next/* —— poller/main.ts 在純 Node 環境執行。
 import { createServiceClient } from "@/lib/supabase";
 import { TCP_CONNECT_ERROR_PREFIX } from "./errors";
+import { formatFinalMoisture, resolveFreshMoisture } from "./final-moisture";
 import {
   ModbusSession,
   deviceAddress,
@@ -365,7 +366,7 @@ async function processDryingTransitions(
       try {
         const { data: moisture } = await supabase
           .from(TABLE.MOISTURE_STATUS)
-          .select("moisture_setting, last_moisture_value, grain_type, grain_type_name")
+          .select("moisture_setting, last_moisture_value, updated_at, grain_type, grain_type_name")
           .eq("meter_id", t.deviceId)
           .single();
 
@@ -377,7 +378,7 @@ async function processDryingTransitions(
 
         await supabase.from(TABLE.DRYING_BATCHES).insert({
           dryer_id: t.deviceId,
-          initial_moisture: moisture?.last_moisture_value ?? null,
+          initial_moisture: resolveFreshMoisture(moisture, Date.now()),
           target_moisture: moisture?.moisture_setting ?? null,
           grain_type: moisture?.grain_type ?? null,
           grain_type_name: moisture?.grain_type_name ?? null,
@@ -413,11 +414,11 @@ async function processDryingTransitions(
         if (batch) {
           const { data: moisture } = await supabase
             .from(TABLE.MOISTURE_STATUS)
-            .select("last_moisture_value")
+            .select("last_moisture_value, updated_at")
             .eq("meter_id", t.deviceId)
             .single();
 
-          finalMoisture = moisture?.last_moisture_value ?? null;
+          finalMoisture = resolveFreshMoisture(moisture, Date.now());
           const durationMs = Date.now() - new Date(batch.started_at).getTime();
           durationMinutes = Math.round(durationMs / 60000);
 
@@ -440,10 +441,10 @@ async function processDryingTransitions(
         if (finalMoisture === null) {
           const { data: moisture } = await supabase
             .from(TABLE.MOISTURE_STATUS)
-            .select("last_moisture_value")
+            .select("last_moisture_value, updated_at")
             .eq("meter_id", t.deviceId)
             .single();
-          finalMoisture = moisture?.last_moisture_value ?? null;
+          finalMoisture = resolveFreshMoisture(moisture, Date.now());
         }
 
         const now = new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" });
@@ -456,9 +457,7 @@ async function processDryingTransitions(
           sections.push({ label: "烘乾時間", value: timeStr });
         }
 
-        if (finalMoisture !== null) {
-          sections.push({ label: "最終水分", value: `${finalMoisture}%` });
-        }
+        sections.push({ label: "最終水分", value: formatFinalMoisture(finalMoisture) });
 
         sections.push({ label: "完成時間", value: now });
 
@@ -472,8 +471,11 @@ async function processDryingTransitions(
           altText: `✅ ${t.deviceId}號乾燥機烘乾完成`,
         });
 
-        const alertMsg = `${t.deviceId}號乾燥機烘乾完成` +
-          (finalMoisture !== null ? `，最終水分 ${finalMoisture}%` : "");
+        const alertMsg =
+          `${t.deviceId}號乾燥機烘乾完成，` +
+          (finalMoisture !== null
+            ? `最終水分 ${formatFinalMoisture(finalMoisture)}`
+            : formatFinalMoisture(null));
 
         await supabase.from(TABLE.ALERTS).insert({
           device_type: "dryer",
