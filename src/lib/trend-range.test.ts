@@ -4,6 +4,7 @@ import {
   DEFAULT_TREND_HOURS,
   MAX_CHART_POINTS,
   TREND_RANGES,
+  axisTicks,
   downsample,
   formatAxisTime,
   parseTrendHours,
@@ -60,4 +61,45 @@ test("does not change the input array", () => {
 
   assert.equal(rows.length, 10);
   assert.ok(MAX_CHART_POINTS >= 300);
+});
+
+const HOUR_MS = 60 * 60 * 1000;
+const RANGE_END = Date.parse("2026-12-02T00:30:00Z");
+const labels = (hours: number): string[] =>
+  (axisTicks(RANGE_END - hours * HOUR_MS, RANGE_END, hours) ?? []).map((t) =>
+    formatAxisTime(new Date(t).toISOString(), hours)
+  );
+
+test("leaves tick placement to the chart for 24-hour and 3-day ranges", () => {
+  assert.equal(axisTicks(RANGE_END - 24 * HOUR_MS, RANGE_END, 24), undefined);
+  assert.equal(axisTicks(RANGE_END - 72 * HOUR_MS, RANGE_END, 72), undefined);
+});
+
+test("never repeats a date label on the 7-day axis", () => {
+  const result = labels(168);
+
+  assert.deepEqual(result, ["11/26", "11/27", "11/28", "11/29", "11/30", "12/1", "12/2"]);
+});
+
+test("puts 7-day and 30-day ticks at local midnight inside the range", () => {
+  for (const hours of [168, 720]) {
+    const ticks = axisTicks(RANGE_END - hours * HOUR_MS, RANGE_END, hours) ?? [];
+    for (const t of ticks) {
+      assert.ok(t >= RANGE_END - hours * HOUR_MS && t <= RANGE_END);
+      assert.equal(new Date(t + 8 * HOUR_MS).toISOString().slice(11, 19), "00:00:00");
+    }
+  }
+});
+
+test("thins the 30-day axis to a few evenly spaced, unique dates", () => {
+  const result = labels(720);
+
+  assert.ok(result.length >= 4 && result.length <= 8, `got ${result.length}`);
+  assert.equal(new Set(result).size, result.length);
+});
+
+test("returns no explicit ticks when the range has no midnight in it", () => {
+  const start = Date.parse("2026-12-01T02:00:00Z");
+
+  assert.deepEqual(axisTicks(start, start + HOUR_MS, 168), []);
 });

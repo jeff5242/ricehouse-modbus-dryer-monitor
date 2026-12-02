@@ -53,3 +53,32 @@ export function downsample<T>(rows: readonly T[], maxPoints: number): T[] {
   const step = (rows.length - 1) / (maxPoints - 1);
   return Array.from({ length: maxPoints }, (_, i) => rows[Math.round(i * step)]);
 }
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+/** Asia/Taipei 固定 UTC+8，沒有日光節約時間 */
+const DISPLAY_UTC_OFFSET_MS = 8 * HOUR_MS;
+const MAX_DAY_TICKS = 8;
+
+/**
+ * 橫軸刻度的位置。
+ * 超過 3 天的範圍只顯示日期，交給圖表自動排刻度會出現兩個相同的日期，
+ * 所以改成固定放在每天的當地午夜，太多就每隔幾天放一個。
+ * 3 天以內回傳 undefined，由圖表自己排。
+ */
+export function axisTicks(
+  startMs: number,
+  endMs: number,
+  rangeHours: number
+): number[] | undefined {
+  if (rangeHours <= THREE_DAYS_HOURS) return undefined;
+
+  const firstMidnight =
+    Math.ceil((startMs + DISPLAY_UTC_OFFSET_MS) / DAY_MS) * DAY_MS - DISPLAY_UTC_OFFSET_MS;
+  const midnights: number[] = [];
+  for (let t = firstMidnight; t <= endMs; t += DAY_MS) midnights.push(t);
+
+  const step = Math.ceil(midnights.length / MAX_DAY_TICKS);
+  const lastIndex = midnights.length - 1;
+  return midnights.filter((_, i) => (lastIndex - i) % step === 0);
+}

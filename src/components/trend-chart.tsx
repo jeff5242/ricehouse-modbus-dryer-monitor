@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_TREND_HOURS,
   TREND_RANGES,
+  axisTicks,
   formatAxisTime,
 } from "@/lib/trend-range";
 
@@ -245,6 +246,11 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
   const axisTickFormatter = (timestamp: number): string =>
     formatAxisTime(new Date(timestamp).toISOString(), hours);
 
+  const xTicks =
+    data.length > 0
+      ? axisTicks(data[0].timestamp, data[data.length - 1].timestamp, hours)
+      : undefined;
+
   const viewButtons: { key: typeof view; label: string }[] = [
     { key: "all", label: "綜合" },
     { key: "temp", label: "溫度" },
@@ -429,6 +435,7 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                     scale="time"
                     domain={["dataMin", "dataMax"]}
                     tickFormatter={axisTickFormatter}
+                    ticks={xTicks}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
@@ -484,6 +491,7 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                     scale="time"
                     domain={["dataMin", "dataMax"]}
                     tickFormatter={axisTickFormatter}
+                    ticks={xTicks}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
@@ -541,6 +549,7 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                     scale="time"
                     domain={["dataMin", "dataMax"]}
                     tickFormatter={axisTickFormatter}
+                    ticks={xTicks}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
