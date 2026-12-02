@@ -11,6 +11,7 @@ function alertIcon(alertType: string): string {
   switch (alertType) {
     case "drying_complete":
     case "moisture_reached":
+    case "moisture_recovered":
       return "✅";
     default:
       return "⚠️";
@@ -22,10 +23,6 @@ export function AlertBell({ alerts: propAlerts }: AlertBellProps) {
   const [dismissing, setDismissing] = useState<Set<number>>(new Set());
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setDismissed(new Set());
-  }, [propAlerts.length]);
 
   // Close dropdown when clicking outside
   useEffect(() => {

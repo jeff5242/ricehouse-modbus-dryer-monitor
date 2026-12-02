@@ -12,6 +12,11 @@
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
+
+# Syncthing 衝突檔
+*.sync-conflict-*
 
 # next.js
 /.next/

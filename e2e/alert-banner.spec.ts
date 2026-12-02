@@ -3,6 +3,8 @@ import { test, expect } from "@playwright/test";
 test.describe("Alert Banner Styling", () => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/", { timeout: 60_000 });
+    // 等 React 接手畫面後再注入節點；太早注入會造成 hydration 不一致，整棵樹重畫，節點消失
+    await page.waitForLoadState("networkidle");
   });
 
   test("error alert has red styling", async ({ page }) => {
