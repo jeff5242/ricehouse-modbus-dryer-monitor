@@ -33,7 +33,22 @@ No on-site collector. Vercel API Route connects directly to NPort's public IP vi
 npm run dev          # Start dev server (http://localhost:3000)
 npm run build        # Production build
 npm run lint         # ESLint
+npm test             # 單元測試（node:test + tsx）：poller/、src/lib/ 底下的 *.test.ts
+npx tsc --noEmit     # 型別檢查
+E2E_PORT=3111 npx playwright test   # E2E；3000 埠被別的專案佔用時用 E2E_PORT 換埠（預設 3000）
 ```
+
+### 部署到 Vercel
+
+push 到 GitHub **不會**自動部署。必須手動執行：
+
+```bash
+vercel --prod --yes
+```
+
+- 從乾淨的目錄執行（例如 `git worktree add <dir> HEAD`，再把 `.vercel/` 複製過去），不要帶 `node_modules`、`.next`、`test-results`、`*.sync-conflict-*`。
+- 部署後用手機寬度（390 px）開正式站確認畫面。
+- 輪詢器不在 Vercel 上。改到 `poller/` 或 `src/lib/poll/` 時，另外要重新部署 berth（見「常駐 Poller」）。
 
 ## Key Files
 
@@ -61,6 +76,24 @@ Two independent communication boards on the same RS-485 bus (daisy-chained), eac
 - CRC byte order: little-endian (standard Modbus RTU)
 - Exception codes: 02H (illegal address), 03H (illegal value), 09H (CRC error)
 - RS-485 signal quality ~50-60% CRC pass rate → retry mechanism required
+
+## 現場實測事實（2026-12 調查）
+
+- **NPort 可以同時接受多條 TCP 連線**，並把序列埠的回應廣播給每一條連線。舊文件寫「Max Connection 1」與實測不符。後果：兩個程式同時輪詢時，會收到對方請求的回應，要靠 slave ID、位址與 CRC 分辨。NPort 管理頁面上的 Max connection 設定值未確認。
+- **工廠網路約每 14 分鐘中斷幾分鐘**，從 2026-06 就是這樣，原因未確認（待現場查路由器記錄、NPort IP 衝突）。輪詢器的 `TCP 連線失敗` 多半是這個原因，不是連線沒釋放。因應：連線失敗後 60 秒重試（`POLL_CONNECT_RETRY_MS`）。
+- **水分計基板（slave 02）從 2026-11-18 11:33（台北時間）起沒有回應**。`rhm_moisture_status` 留著的是舊值。
+  - 超過 30 分鐘沒更新就視為沒有資料（`MOISTURE_STALE_MS`，`src/lib/poll/final-moisture.ts`）。
+  - LINE「烘乾完成」通知、批次的起始／結束水分、手機版與 iPad 版儀表板都套用這個規則，顯示「水分計無資料」，不顯示舊數字。
+- 乾燥機 9、10 號回報未連線（reg0 bit7 = 0）。現場有沒有這兩台，未確認。
+
+## 烘乾批次（`rhm_drying_batches`）
+
+- 表已於 2026-12-02 用 `supabase/migrations/003_drying_batches.sql` 建立（RLS 開啟、一條讀取政策）。
+- 同一天從 2026-06-17 以來的 `rhm_dryer_readings`／`rhm_moisture_readings` 回推，寫入 185 個歷史批次（1、2、4–8 號機）。
+  - 規則：`src/lib/batches/infer-batches.ts`（狀態 0x06/0x07 算烘乾中；讀數中斷超過 3 小時就切成兩批；水分取開始／結束前後 30 分鐘內的讀數）。
+  - 腳本：`npx tsx --env-file=.env.local scripts/backfill-batches.mts`（預設只試算；`--apply` 才寫入；`--list` 列出明細）。同一台機器 ±30 分鐘內已有批次就跳過，可以重複執行。
+- 新的批次由輪詢器（`src/lib/poll/run-poll.ts`）在烘乾開始／完成時寫入。
+- Supabase REST 一次最多回 1000 列，讀歷史資料必須分頁。
 
 ## Environment Variables
 
