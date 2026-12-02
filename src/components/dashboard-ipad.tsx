@@ -5,6 +5,7 @@ import { createBrowserClient } from "@/lib/supabase";
 import { AlertBell } from "./alert-bell";
 import { TrendChart } from "./trend-chart";
 import type { DryerStatus, MoistureStatus, Alert } from "@/lib/types";
+import { NO_MOISTURE_DATA_TEXT, isMoistureStale } from "@/lib/poll/final-moisture";
 import type { DryingEstimate } from "@/lib/drying-estimate";
 import { TABLE } from "@/lib/db-tables";
 
@@ -29,6 +30,8 @@ function formatLunarDate(date: Date): string {
   const day = parseInt(parts.find((p) => p.type === "day")?.value ?? "0");
   return `${LUNAR_MONTHS[month] ?? `${month}月`}${LUNAR_DAYS[day] ?? `${day}日`}`;
 }
+
+const NOW_TICK_MS = 60_000;
 
 function formatTimer(
   hours: number | null,
@@ -121,10 +124,11 @@ interface DeviceBlockProps {
   dryer: DryerStatus | undefined;
   moisture: MoistureStatus | undefined;
   estimate: DryingEstimate | undefined;
+  nowMs: number;
   onTrend: () => void;
 }
 
-function DeviceBlock({ id, dryer, moisture, estimate, onTrend }: DeviceBlockProps) {
+function DeviceBlock({ id, dryer, moisture, estimate, nowMs, onTrend }: DeviceBlockProps) {
   const isOnline = dryer?.is_online ?? false;
   const statusCode = dryer?.status_code ?? 0xff;
   const statusName = dryer?.status_name ?? "未知";
@@ -133,11 +137,13 @@ function DeviceBlock({ id, dryer, moisture, estimate, onTrend }: DeviceBlockProp
     moisture !== undefined &&
     (moisture.moisture_setting !== null ||
       moisture.last_moisture_value !== null);
+  const moistureStale = hasMoisture && isMoistureStale(moisture.updated_at, nowMs);
   const hasError =
     (dryer?.error_code ?? 0) > 0 || (moisture?.error_code ?? 0) > 0;
 
   return (
     <div
+      data-testid={`device-${id}`}
       className={`rounded-xl border-2 p-2.5 flex flex-col gap-1.5 h-full ${rowBorder(statusCode, isOnline, hasError)}`}
     >
       {/* Header: id + model + status badge */}
@@ -184,7 +190,12 @@ function DeviceBlock({ id, dryer, moisture, estimate, onTrend }: DeviceBlockProp
       )}
 
       {/* Moisture data — show whenever moisture data exists */}
-      {hasMoisture && (
+      {moistureStale && (
+        <div className="pt-0.5 border-t border-gray-200/60 text-[18px] font-medium text-gray-400">
+          {NO_MOISTURE_DATA_TEXT}
+        </div>
+      )}
+      {hasMoisture && !moistureStale && (
         <div className="flex flex-col gap-1 pt-0.5 border-t border-gray-200/60">
           <div className="flex items-baseline gap-1">
             <span className="text-[15px] text-gray-400 w-8 shrink-0">水分</span>
@@ -268,6 +279,13 @@ export function DashboardIpad() {
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
   const [polling, setPolling] = useState(false);
   const [trendDeviceId, setTrendDeviceId] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // 每分鐘更新一次「現在」，讓水分計過期的判斷不必等到下一筆資料進來
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), NOW_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   async function refreshEstimates() {
     try {
@@ -449,6 +467,7 @@ export function DashboardIpad() {
               id={id}
               dryer={dryer}
               moisture={moisture}
+              nowMs={nowMs}
               estimate={estimates[id]}
               onTrend={() => setTrendDeviceId(id)}
             />

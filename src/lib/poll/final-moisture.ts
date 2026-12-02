@@ -26,3 +26,15 @@ export function resolveFreshMoisture(
 export function formatFinalMoisture(value: number | null): string {
   return value === null ? NO_MOISTURE_DATA_TEXT : `${value}%`;
 }
+
+/** 水分計上次成功讀到的時間超過上限（或沒有時間）時回傳 true，畫面不得再顯示舊數字。 */
+export function isMoistureStale(
+  updatedAt: string | null | undefined,
+  nowMs: number,
+  maxAgeMs: number = MOISTURE_STALE_MS
+): boolean {
+  if (!updatedAt) return true;
+  const updatedMs = Date.parse(updatedAt);
+  if (Number.isNaN(updatedMs)) return true;
+  return nowMs - updatedMs > maxAgeMs;
+}

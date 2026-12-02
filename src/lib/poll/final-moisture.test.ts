@@ -4,6 +4,7 @@ import {
   MOISTURE_STALE_MS,
   NO_MOISTURE_DATA_TEXT,
   formatFinalMoisture,
+  isMoistureStale,
   resolveFreshMoisture,
 } from "./final-moisture";
 
@@ -45,4 +46,22 @@ test("formats a fresh value as a percentage", () => {
 test("says the meter has no data instead of showing a stale value", () => {
   assert.equal(formatFinalMoisture(null), NO_MOISTURE_DATA_TEXT);
   assert.equal(NO_MOISTURE_DATA_TEXT, "水分計無資料");
+});
+
+test("isMoistureStale is false when the meter was read recently", () => {
+  assert.equal(isMoistureStale(minutesAgo(5), NOW), false);
+});
+
+test("isMoistureStale is false exactly at the stale limit", () => {
+  assert.equal(isMoistureStale(new Date(NOW - MOISTURE_STALE_MS).toISOString(), NOW), false);
+});
+
+test("isMoistureStale is true when the meter was last read beyond the limit", () => {
+  assert.equal(isMoistureStale(minutesAgo(31), NOW), true);
+});
+
+test("isMoistureStale is true when the update time is missing or invalid", () => {
+  assert.equal(isMoistureStale(null, NOW), true);
+  assert.equal(isMoistureStale(undefined, NOW), true);
+  assert.equal(isMoistureStale("not-a-date", NOW), true);
 });
