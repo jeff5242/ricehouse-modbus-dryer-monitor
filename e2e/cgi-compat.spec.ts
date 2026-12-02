@@ -79,10 +79,11 @@ test.describe("CGI-Compatible API", () => {
       const trimmed = rec.trim();
       if (!trimmed) continue;
 
-      const parts = trimmed.split(/:|=/);
-      if (parts.length < 3) continue;
-      const [no, key, ...rest] = parts;
-      const val = rest.join("=");
+      // 一行是「機號:欄位=值」。值本身會有冒號（例如 SetTime=24:00），
+      // 所以只切第一個冒號和第一個等號，不能把整行用 : 和 = 全切開。
+      const match = /^([^:]+):([^=]+)=(.*)$/.exec(trimmed);
+      if (!match) continue;
+      const [, no, key, val] = match;
 
       if (isNaN(parseInt(no)) || !key) continue;
 
