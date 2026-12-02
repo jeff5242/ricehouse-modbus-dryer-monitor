@@ -14,8 +14,11 @@ test.describe("Drying Estimate Panel", () => {
       })
       .catch(() => {});
 
-    const panel = page.locator("text=烘乾推估");
-    const hasData = await panel.isVisible().catch(() => false);
+    // 水分計超過 30 分鐘沒更新時，面板只顯示「水分計無資料」，沒有推估內容
+    const panel = page.getByTestId("estimate-panel");
+    const hasData =
+      (await panel.isVisible().catch(() => false)) &&
+      !(await panel.innerText()).includes("水分計無資料");
 
     if (hasData) {
       await expect(page.locator("text=已烘乾")).toBeVisible();
@@ -35,8 +38,11 @@ test.describe("Drying Estimate Panel", () => {
       })
       .catch(() => {});
 
-    const panel = page.locator("text=烘乾推估");
-    const hasData = await panel.isVisible().catch(() => false);
+    // 水分計超過 30 分鐘沒更新時，面板只顯示「水分計無資料」，沒有推估內容
+    const panel = page.getByTestId("estimate-panel");
+    const hasData =
+      (await panel.isVisible().catch(() => false)) &&
+      !(await panel.innerText()).includes("水分計無資料");
 
     if (hasData) {
       await expect(page.locator("text=信心")).toBeVisible();

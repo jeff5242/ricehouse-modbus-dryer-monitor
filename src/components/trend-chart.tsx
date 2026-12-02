@@ -13,7 +13,7 @@ import {
   ReferenceLine,
 } from "recharts";
 import {
-  calculateDryingEstimate,
+  calculateFreshDryingEstimate,
   type DryingEstimate,
   type MoisturePoint,
 } from "@/lib/drying-estimate";
@@ -23,6 +23,11 @@ import {
   axisTicks,
   formatAxisTime,
 } from "@/lib/trend-range";
+import {
+  NO_MOISTURE_DATA_TEXT,
+  batchMoistureText,
+  isMoistureStale,
+} from "@/lib/poll/final-moisture";
 
 /** 烘乾推估只看最新一筆資料往前這段時間的水分，不受選到的時間範圍影響 */
 const ESTIMATE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -135,6 +140,8 @@ interface TrendChartProps {
 export function TrendChart({ deviceId, onClose }: TrendChartProps) {
   const [data, setData] = useState<ChartData[]>([]);
   const [moistureSetting, setMoistureSetting] = useState<number | null>(null);
+  const [moistureUpdatedAt, setMoistureUpdatedAt] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -173,6 +180,8 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
         if (cancelled) return;
         setData(mergeReadings(json.dryer ?? [], json.moisture ?? []));
         setMoistureSetting(json.moistureSetting ?? null);
+        setMoistureUpdatedAt(json.moistureUpdatedAt ?? null);
+        setNowMs(Date.now());
         setLoadError(false);
       } catch {
         if (!cancelled) setLoadError(true);
@@ -208,10 +217,14 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
     )
     .map((d) => ({ timestamp: d.timestamp, moisture: d.moistureValue }));
 
-  const estimate: DryingEstimate | null =
-    moistureSetting !== null
-      ? calculateDryingEstimate(moisturePoints, moistureSetting)
-      : null;
+  // 水分計超過 30 分鐘沒更新時，留下來的讀數是舊的，不拿來推估
+  const moistureStale = isMoistureStale(moistureUpdatedAt, nowMs);
+  const estimate: DryingEstimate | null = calculateFreshDryingEstimate(
+    moisturePoints,
+    moistureSetting,
+    moistureUpdatedAt,
+    nowMs
+  );
 
   const LABELS: Record<string, string> = {
     hotAirTemp: "熱風溫度",
@@ -306,6 +319,7 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                 {batches.map((b) => (
                   <div
                     key={b.id}
+                    data-testid={`batch-${b.id}`}
                     className={`rounded-lg border px-3 py-2 ${
                       b.is_active
                         ? "border-orange-300 bg-orange-50"
@@ -333,24 +347,34 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                         {formatDuration(b.duration_minutes)}
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-sm">
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-[10px] text-gray-400">起始</span>
-                        <span className="font-bold text-blue-600">
-                          {b.initial_moisture != null
-                            ? `${b.initial_moisture}%`
-                            : "--"}
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-sm">
+                      {b.initial_moisture == null &&
+                      b.final_moisture == null &&
+                      !b.is_active ? (
+                        <span className="text-xs font-medium text-gray-400">
+                          {NO_MOISTURE_DATA_TEXT}
                         </span>
-                      </div>
-                      <span className="text-gray-300">→</span>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-[10px] text-gray-400">結束</span>
-                        <span className="font-bold text-green-600">
-                          {b.final_moisture != null
-                            ? `${b.final_moisture}%`
-                            : "--"}
-                        </span>
-                      </div>
+                      ) : (
+                        <>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-[10px] text-gray-400">起始</span>
+                            <BatchMoisture
+                              value={b.initial_moisture}
+                              pending={false}
+                              color="text-blue-600"
+                            />
+                          </div>
+                          <span className="text-gray-300">→</span>
+                          <div className="flex items-baseline gap-1">
+                            <span className="text-[10px] text-gray-400">結束</span>
+                            <BatchMoisture
+                              value={b.final_moisture}
+                              pending={b.is_active}
+                              color="text-green-600"
+                            />
+                          </div>
+                        </>
+                      )}
                       {b.target_moisture != null && (
                         <div className="flex items-baseline gap-1">
                           <span className="text-[10px] text-gray-400">
@@ -578,8 +602,10 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
             </div>
           )}
 
-          {estimate && (
-            <EstimatePanel estimate={estimate} />
+          {moistureStale ? (
+            <NoMoistureDataPanel updatedAt={moistureUpdatedAt} />
+          ) : (
+            estimate && <EstimatePanel estimate={estimate} />
           )}
 
           {data.length === 0 && (
@@ -617,13 +643,49 @@ function confidenceDots(rSquared: number, count: number): string {
   return "●".repeat(level) + "○".repeat(3 - level);
 }
 
+interface BatchMoistureProps {
+  value: number | null;
+  pending: boolean;
+  color: string;
+}
+
+function BatchMoisture({ value, pending, color }: BatchMoistureProps) {
+  const text = batchMoistureText(value, pending);
+  const noData = text === NO_MOISTURE_DATA_TEXT;
+  return (
+    <span className={noData ? "text-xs font-medium text-gray-400" : `font-bold ${color}`}>
+      {text}
+    </span>
+  );
+}
+
+function NoMoistureDataPanel({ updatedAt }: { updatedAt: string | null }) {
+  return (
+    <div
+      data-testid="estimate-panel"
+      className="mx-2 mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-xs font-bold text-gray-600">📊 烘乾推估</h3>
+        <span className="text-sm font-bold text-gray-500">{NO_MOISTURE_DATA_TEXT}</span>
+      </div>
+      <p className="text-[11px] text-gray-400 mt-1">
+        水分計超過 30 分鐘沒有更新，無法推估完成時間。
+        {updatedAt && `最後更新 ${formatDateTime(updatedAt)}。`}
+      </p>
+    </div>
+  );
+}
+
 function EstimatePanel({ estimate }: { estimate: DryingEstimate }) {
   const conf = confidenceLabel(estimate.rSquared, estimate.dataPointCount);
   const dots = confidenceDots(estimate.rSquared, estimate.dataPointCount);
-  const isReached = estimate.currentMoisture <= estimate.peakMoisture * 0.5;
 
   return (
-    <div className="mx-2 mb-4 rounded-lg bg-indigo-50 border border-indigo-200 px-4 py-3">
+    <div
+      data-testid="estimate-panel"
+      className="mx-2 mb-4 rounded-lg bg-indigo-50 border border-indigo-200 px-4 py-3"
+    >
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-xs font-bold text-indigo-800">
           📊 烘乾推估

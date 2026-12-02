@@ -72,7 +72,7 @@ export async function GET(
       ),
       supabase
         .from(TABLE.MOISTURE_STATUS)
-        .select("moisture_setting")
+        .select("moisture_setting, updated_at")
         .eq("meter_id", id)
         .single(),
     ]);
@@ -83,6 +83,7 @@ export async function GET(
       dryer: downsample(dryer, MAX_CHART_POINTS),
       moisture: downsample(moisture, MAX_CHART_POINTS),
       moistureSetting: moistureStatusRes.data?.moisture_setting ?? null,
+      moistureUpdatedAt: moistureStatusRes.data?.updated_at ?? null,
     });
   } catch (err) {
     console.error("讀取趨勢資料失敗", err);

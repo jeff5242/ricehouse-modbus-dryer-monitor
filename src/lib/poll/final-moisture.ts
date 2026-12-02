@@ -38,3 +38,13 @@ export function isMoistureStale(
   if (Number.isNaN(updatedMs)) return true;
   return nowMs - updatedMs > maxAgeMs;
 }
+
+/**
+ * 批次卡片上的水分文字。
+ * pending：批次還在烘乾，結束水分還沒產生，顯示 "--"。
+ * 已經該有值卻沒有，代表當時水分計沒有資料。
+ */
+export function batchMoistureText(value: number | null, pending: boolean): string {
+  if (value !== null) return `${value}%`;
+  return pending ? "--" : NO_MOISTURE_DATA_TEXT;
+}

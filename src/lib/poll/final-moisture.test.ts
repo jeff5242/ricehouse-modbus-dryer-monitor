@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   MOISTURE_STALE_MS,
   NO_MOISTURE_DATA_TEXT,
+  batchMoistureText,
   formatFinalMoisture,
   isMoistureStale,
   resolveFreshMoisture,
@@ -64,4 +65,16 @@ test("isMoistureStale is true when the update time is missing or invalid", () =>
   assert.equal(isMoistureStale(null, NOW), true);
   assert.equal(isMoistureStale(undefined, NOW), true);
   assert.equal(isMoistureStale("not-a-date", NOW), true);
+});
+
+test("batchMoistureText shows the value with a percent sign", () => {
+  assert.equal(batchMoistureText(14.5, false), "14.5%");
+});
+
+test("batchMoistureText says no data when a finished value is missing", () => {
+  assert.equal(batchMoistureText(null, false), NO_MOISTURE_DATA_TEXT);
+});
+
+test("batchMoistureText shows a placeholder while the value is still pending", () => {
+  assert.equal(batchMoistureText(null, true), "--");
 });

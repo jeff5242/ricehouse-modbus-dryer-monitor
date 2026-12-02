@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase";
 import { TABLE } from "@/lib/db-tables";
 import {
-  calculateDryingEstimate,
+  calculateFreshDryingEstimate,
   type MoisturePoint,
   type DryingEstimate,
 } from "@/lib/drying-estimate";
@@ -24,7 +24,7 @@ export async function GET() {
   const [settingsRes, readingsRes] = await Promise.all([
     supabase
       .from(TABLE.MOISTURE_STATUS)
-      .select("meter_id, moisture_setting")
+      .select("meter_id, moisture_setting, updated_at")
       .order("meter_id"),
     supabase
       .from(TABLE.MOISTURE_READINGS)
@@ -34,12 +34,16 @@ export async function GET() {
       .order("recorded_at"),
   ]);
 
-  const settingMap = new Map(
+  const statusMap = new Map(
     (settingsRes.data ?? []).map((m) => [
       m.meter_id as number,
-      m.moisture_setting as number | null,
+      {
+        target: m.moisture_setting as number | null,
+        updatedAt: m.updated_at as string | null,
+      },
     ])
   );
+  const nowMs = Date.now();
 
   const readingsByDevice = new Map<number, MoisturePoint[]>();
   for (const r of readingsRes.data ?? []) {
@@ -55,10 +59,16 @@ export async function GET() {
   const estimates: Record<number, DryingEstimate> = {};
 
   for (const [meterId, points] of readingsByDevice) {
-    const target = settingMap.get(meterId);
-    if (target === null || target === undefined) continue;
+    const status = statusMap.get(meterId);
+    if (!status) continue;
 
-    const estimate = calculateDryingEstimate(points, target);
+    // 水分計超過 30 分鐘沒更新時不推估，避免用舊水分算出預計完成時間
+    const estimate = calculateFreshDryingEstimate(
+      points,
+      status.target,
+      status.updatedAt,
+      nowMs
+    );
     if (estimate) {
       estimates[meterId] = estimate;
     }

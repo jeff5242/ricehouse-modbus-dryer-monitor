@@ -1,3 +1,5 @@
+import { isMoistureStale } from "./poll/final-moisture";
+
 export interface MoisturePoint {
   timestamp: number;
   moisture: number;
@@ -73,6 +75,21 @@ export function calculateDryingEstimate(
     dataPointCount: recent.length,
     rSquared: reg.rSquared,
   };
+}
+
+/**
+ * 水分計最近有成功讀到時才推估。
+ * 水分計基板不回應時，留下來的讀數是舊的，不得拿來算預計完成時間。
+ */
+export function calculateFreshDryingEstimate(
+  points: MoisturePoint[],
+  targetMoisture: number | null | undefined,
+  moistureUpdatedAt: string | null | undefined,
+  nowMs: number
+): DryingEstimate | null {
+  if (targetMoisture === null || targetMoisture === undefined) return null;
+  if (isMoistureStale(moistureUpdatedAt, nowMs)) return null;
+  return calculateDryingEstimate(points, targetMoisture);
 }
 
 interface RegressionResult {
