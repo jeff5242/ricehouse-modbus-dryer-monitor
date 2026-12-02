@@ -3,6 +3,7 @@
 import { createServiceClient } from "@/lib/supabase";
 import { TCP_CONNECT_ERROR_PREFIX } from "./errors";
 import { formatFinalMoisture, resolveFreshMoisture } from "./final-moisture";
+import { watchMoistureBoard } from "./moisture-board-watch";
 import {
   ModbusSession,
   deviceAddress,
@@ -288,6 +289,18 @@ export async function runPoll(): Promise<PollResult> {
   }
 
   await processDryingTransitions(supabase, transitions);
+
+  try {
+    // 乾燥機基板有回應才判斷：連不上工廠時，問題在網路，不在水分計基板
+    await watchMoistureBoard(supabase, {
+      linkOk: results.dryers > 0,
+      respondedThisPoll: results.moistureMeters > 0,
+    });
+  } catch (err) {
+    results.errors.push(
+      `水分計基板監看: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
 
   return {
     timestamp: new Date().toISOString(),
