@@ -17,6 +17,14 @@ import {
   type DryingEstimate,
   type MoisturePoint,
 } from "@/lib/drying-estimate";
+import {
+  DEFAULT_TREND_HOURS,
+  TREND_RANGES,
+  formatAxisTime,
+} from "@/lib/trend-range";
+
+/** 烘乾推估只看最新一筆資料往前這段時間的水分，不受選到的時間範圍影響 */
+const ESTIMATE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 interface DryerReading {
   hot_air_temp: number | null;
@@ -32,20 +40,11 @@ interface MoistureReading {
 }
 
 interface ChartData {
-  time: string;
   timestamp: number;
   hotAirTemp: number | null;
   setTemp: number | null;
   moistureValue: number | null;
   grainTemp: number | null;
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("zh-TW", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }
 
 function formatDateTime(iso: string): string {
@@ -67,7 +66,6 @@ function mergeReadings(
   for (const d of dryer) {
     const key = d.recorded_at.slice(0, 16);
     map.set(key, {
-      time: formatTime(d.recorded_at),
       timestamp: new Date(d.recorded_at).getTime(),
       hotAirTemp: d.hot_air_temp,
       setTemp: d.set_temp,
@@ -84,7 +82,6 @@ function mergeReadings(
       existing.grainTemp = m.grain_temp;
     } else {
       map.set(key, {
-        time: formatTime(m.recorded_at),
         timestamp: new Date(m.recorded_at).getTime(),
         hotAirTemp: null,
         setTemp: null,
@@ -139,27 +136,57 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
   const [moistureSetting, setMoistureSetting] = useState<number | null>(null);
   const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [hours, setHours] = useState(DEFAULT_TREND_HOURS);
   const [tab, setTab] = useState<TabKey>("chart");
   const [view, setView] = useState<"all" | "temp" | "moisture" | "grain">(
     "all"
   );
 
   useEffect(() => {
-    async function fetchData() {
-      setLoading(true);
-      const [readingsRes, batchesRes] = await Promise.all([
-        fetch(`/api/readings/${deviceId}?hours=24`),
-        fetch(`/api/batches/${deviceId}?limit=20`),
-      ]);
-      const readingsJson = await readingsRes.json();
-      const batchesJson = await batchesRes.json();
-      setData(mergeReadings(readingsJson.dryer, readingsJson.moisture));
-      setMoistureSetting(readingsJson.moistureSetting ?? null);
-      setBatches(batchesJson.batches ?? []);
-      setLoading(false);
+    let cancelled = false;
+    async function fetchBatches() {
+      try {
+        const res = await fetch(`/api/batches/${deviceId}?limit=20`);
+        const json = await res.json();
+        if (!cancelled) setBatches(json.batches ?? []);
+      } catch {
+        if (!cancelled) setBatches([]);
+      }
     }
-    fetchData();
+    fetchBatches();
+    return () => {
+      cancelled = true;
+    };
   }, [deviceId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function fetchReadings() {
+      setRefreshing(true);
+      try {
+        const res = await fetch(`/api/readings/${deviceId}?hours=${hours}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        if (cancelled) return;
+        setData(mergeReadings(json.dryer ?? [], json.moisture ?? []));
+        setMoistureSetting(json.moistureSetting ?? null);
+        setLoadError(false);
+      } catch {
+        if (!cancelled) setLoadError(true);
+      } finally {
+        if (!cancelled) {
+          setRefreshing(false);
+          setLoading(false);
+        }
+      }
+    }
+    fetchReadings();
+    return () => {
+      cancelled = true;
+    };
+  }, [deviceId, hours]);
 
   if (loading) {
     return (
@@ -171,8 +198,13 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
     );
   }
 
+  const latestTimestamp = data.length > 0 ? data[data.length - 1].timestamp : 0;
+  const estimateSince = latestTimestamp - ESTIMATE_WINDOW_MS;
   const moisturePoints: MoisturePoint[] = data
-    .filter((d): d is ChartData & { moistureValue: number } => d.moistureValue !== null)
+    .filter(
+      (d): d is ChartData & { moistureValue: number } =>
+        d.moistureValue !== null && d.timestamp >= estimateSince
+    )
     .map((d) => ({ timestamp: d.timestamp, moisture: d.moistureValue }));
 
   const estimate: DryingEstimate | null =
@@ -208,6 +240,10 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
     }
     return String(label);
   };
+
+  // 用真正的時間軸：長時間範圍的日期標籤會重複，當分類軸會把點疊在一起
+  const axisTickFormatter = (timestamp: number): string =>
+    formatAxisTime(new Date(timestamp).toISOString(), hours);
 
   const viewButtons: { key: typeof view; label: string }[] = [
     { key: "all", label: "綜合" },
@@ -333,6 +369,33 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
 
         {tab === "chart" && (
           <>
+        <div
+          role="group"
+          aria-label="時間範圍"
+          className="px-4 pt-3 flex flex-wrap items-center gap-1"
+        >
+          {TREND_RANGES.map((r) => (
+            <button
+              key={r.hours}
+              onClick={() => setHours(r.hours)}
+              aria-pressed={hours === r.hours}
+              className={`px-3 py-1 text-xs rounded-full font-medium ${
+                hours === r.hours
+                  ? "bg-gray-800 text-white"
+                  : "bg-gray-100 text-gray-600"
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
+          {refreshing && (
+            <span className="text-xs text-gray-400 ml-1">載入中…</span>
+          )}
+          {loadError && !refreshing && (
+            <span className="text-xs text-red-500 ml-1">讀取失敗，請再試一次</span>
+          )}
+        </div>
+
         <div className="px-4 py-2 flex gap-1">
           {viewButtons.map((v) => (
             <button
@@ -361,7 +424,11 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                 <LineChart data={data}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis
-                    dataKey="time"
+                    dataKey="timestamp"
+                    type="number"
+                    scale="time"
+                    domain={["dataMin", "dataMax"]}
+                    tickFormatter={axisTickFormatter}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
@@ -412,7 +479,11 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                 <LineChart data={data}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis
-                    dataKey="time"
+                    dataKey="timestamp"
+                    type="number"
+                    scale="time"
+                    domain={["dataMin", "dataMax"]}
+                    tickFormatter={axisTickFormatter}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
@@ -465,7 +536,11 @@ export function TrendChart({ deviceId, onClose }: TrendChartProps) {
                 <LineChart data={data}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis
-                    dataKey="time"
+                    dataKey="timestamp"
+                    type="number"
+                    scale="time"
+                    domain={["dataMin", "dataMax"]}
+                    tickFormatter={axisTickFormatter}
                     tick={{ fontSize: 10 }}
                     interval="preserveStartEnd"
                   />
